@@ -165,10 +165,19 @@ internal sealed class CallbackState {
 class CallbackManagerActivity : AppCompatActivity() {
     companion object {
         const val TAG = "CallbackManagerActivity"
+
+        private const val KEY_LAUNCHED_IN_AUTH_TAB = "NativeAuth.LAUNCHED_IN_AUTH_TAB"
     }
 
     private var initialized = false
     private var authorizationStarted = false
+
+    /**
+     * Whether the flow runs in an Auth Tab, which returns its redirect as the launcher's result.
+     * When the browser has no Auth Tab support, [AuthTabIntent] opens a plain Custom Tab instead,
+     * and the redirect arrives as a new intent through [CallbackReceiverActivity].
+     */
+    private var launchedInAuthTab = false
     private var sessionId: Int = -1
     private lateinit var startUri: Uri
     private lateinit var callbackType: CallbackType
@@ -178,6 +187,14 @@ class CallbackManagerActivity : AppCompatActivity() {
         AuthTabIntent.registerActivityResultLauncher(this, this::handleAuthTabResult)
 
     private fun handleAuthTabResult(result: AuthTabIntent.AuthResult) {
+        // A Custom Tab returns no result. It reports RESULT_CANCELED when it closes, also when the
+        // redirect closed it, and that result arrives before onNewIntent delivers the redirect.
+        // Finishing here dropped every sign-in on a browser without Auth Tab support (seen with
+        // Chrome 124 on an Android 15 emulator). onResume decides from the intent instead.
+        if (!launchedInAuthTab) {
+            Log.d(TAG, "Custom Tab closed (result ${result.resultCode}); waiting for the redirect")
+            return
+        }
         val callbackResult = when (result.resultCode) {
             AuthTabIntent.RESULT_OK -> CallbackState.Success(
                 sessionId,
@@ -249,6 +266,7 @@ class CallbackManagerActivity : AppCompatActivity() {
         }
         authorizationStarted =
             state.getBoolean(NativeAuthentication.KEY_AUTHORIZATION_STARTED, false)
+        launchedInAuthTab = state.getBoolean(KEY_LAUNCHED_IN_AUTH_TAB, false)
         startUri =
             state.getUri(NativeAuthentication.KEY_AUTH_REQUEST_URI)
                 ?: return fail("Missing start URI")
@@ -313,6 +331,7 @@ class CallbackManagerActivity : AppCompatActivity() {
                     "ephemeralBrowsing=$ephemeralBrowsingSupported, " +
                     "customTabsPackage=$customTabsPackage"
         )
+        launchedInAuthTab = authTabsSupported
         val authTabIntent =
             AuthTabIntent.Builder()
                 .setEphemeralBrowsingEnabled(preferEphemeralSession)
@@ -384,6 +403,7 @@ class CallbackManagerActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(NativeAuthentication.KEY_AUTHORIZATION_STARTED, authorizationStarted)
+        outState.putBoolean(KEY_LAUNCHED_IN_AUTH_TAB, launchedInAuthTab)
         outState.putParcelable(NativeAuthentication.KEY_AUTH_REQUEST_URI, startUri)
         outState.putInt(NativeAuthentication.KEY_AUTH_REQUEST_ID, sessionId)
         outState.putString(KEY_AUTH_CALLBACK_TYPE, callbackType.type)

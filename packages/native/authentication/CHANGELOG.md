@@ -1,3 +1,7 @@
+# 0.1.8
+
+- fix: Complete the sign-in on Android when the browser has no Auth Tab support. The plain Custom Tab that opens instead reports a cancel when the redirect closes it, and that cancel ended the flow before the redirect arrived.
+
 # 0.1.7
 
 - chore: Bump `ffigen` to 23.0.0 and `objective_c` to 9.6.2, which builds through native assets instead of CocoaPods, and regenerate the bindings
